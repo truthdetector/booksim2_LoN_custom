@@ -43,6 +43,8 @@
 TrafficManager * TrafficManager::New(Configuration const & config,
                                      vector<Network *> const & net)
 {
+    cout << "DEBUG: Starting Traffic Manager initialization." << endl;
+
     TrafficManager * result = NULL;
     string sim_type = config.GetStr("sim_type");
     if((sim_type == "latency") || (sim_type == "throughput")) {

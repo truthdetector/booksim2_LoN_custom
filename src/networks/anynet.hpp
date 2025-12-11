@@ -49,6 +49,15 @@ class AnyNet : public Network {
   void _ComputeSize( const Configuration &config );
   void _BuildNet( const Configuration &config );
   void readFile();
+
+  // edit for LoN
+  void _ParseMapFile( string const & filename );
+  vector<vector<int> > vn_table;
+  void _ParseVNFile( string const & filename );
+  vector<vector<int> > nrl_table;
+  void _ParseNRLFile( string const & filename );
+  // end edit for LoN
+
   void buildRoutingTable();
   void route(int r_start);
 

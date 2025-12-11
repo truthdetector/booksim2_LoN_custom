@@ -58,6 +58,11 @@
 //this is a hack, I can't easily get the routing talbe out of the network
 map<int, int>* global_routing_table;
 
+//Lon Globals
+vector<vector<int> > * global_vn_table = NULL;
+vector<vector<int> > * global_nrl_table = NULL;
+vector<map<int, map<int, pair<int,int> > > > * global_router_list = NULL;
+
 AnyNet::AnyNet( const Configuration &config, const string & name )
   :  Network( config, name ){
 
@@ -77,15 +82,210 @@ AnyNet::~AnyNet(){
   }
 }
 
-void AnyNet::_ComputeSize( const Configuration &config ){
-  file_name = config.GetStr("network_file");
-  if(file_name==""){
-    cout<<"No network file name provided"<<endl;
+//NEW LON STUFF:
+void AnyNet::_ParseNRLFile( string const & filename ) {
+  ifstream nrl_in(filename.c_str());
+  if (!nrl_in.is_open()) {
+    cout << "AnyNet: cannot open nrl file " << filename << endl;
     exit(-1);
   }
-  //parse the network description file
-  readFile();
 
+  string line;
+  int expected_rows = _size * _size;
+  int row_idx = 0;
+
+  nrl_table.resize(expected_rows);
+
+  while (getline(nrl_in, line)) {
+    if (line.empty()) continue;
+
+    // --- NEW: Heuristic to skip header lines ---
+    // If the line starts with a letter, assume it's a header and skip it.
+    if (isalpha(line[0])) {
+        cout << "AnyNet: Skipping header line: " << line << endl;
+        continue;
+    }
+
+    // --- NEW: Clean the line (remove brackets and commas) ---
+    // Replace '[' ']' and ',' with spaces
+    for (size_t i = 0; i < line.length(); ++i) {
+        if (line[i] == '[' || line[i] == ']' || line[i] == ',') {
+            line[i] = ' ';
+        }
+    }
+
+    stringstream ss(line);
+    int val;
+    vector<int> row_data;
+    
+    // Read all integers from the cleaned line
+    while (ss >> val) {
+      row_data.push_back(val);
+    }
+    
+    // If the line was empty after cleaning (e.g., just "[]"), skip it
+    if (row_data.empty()) continue;
+
+    // Verify column count
+    if (row_data.size() != (size_t)_size) {
+        cout << "AnyNet: NRL row " << row_idx << " has wrong column count." << endl;
+        cout << "        Expected: " << _size << ", Found: " << row_data.size() << endl;
+        cout << "        Line content: " << line << endl;
+        exit(-1);
+    }
+    
+    // Store the row
+    nrl_table[row_idx] = row_data;
+    row_idx++;
+  }
+  
+  if (row_idx != expected_rows) {
+      cout << "AnyNet: NRL file has fewer rows than expected. Parsed " 
+           << row_idx << " rows, but expected " << expected_rows << " (" << _size << "*" << _size << ")." << endl;
+      exit(-1);
+  }
+  
+  cout << "AnyNet: NRL File loaded successfully." << endl;
+}
+void AnyNet::_ParseVNFile( string const & filename ) {
+  ifstream vn_in(filename.c_str());
+  if (!vn_in.is_open()) {
+    cout << "AnyNet: cannot open vn file " << filename << endl;
+    exit(-1);
+  }
+
+  string line;
+  int row_idx = 0;
+
+  // We assume the network size (_size) is already set by _ParseMapFile
+  vn_table.resize(_size);
+
+  while (getline(vn_in, line)) {
+    if (line.empty()) continue;
+    if (row_idx >= _size) {
+        cout << "AnyNet: VN file has more rows than the network size!" << endl;
+        exit(-1);
+    }
+
+    stringstream ss(line);
+    int val;
+    while (ss >> val) {
+      vn_table[row_idx].push_back(val);
+    }
+    
+    // Validation
+    if (vn_table[row_idx].size() != (size_t)_size) {
+        cout << "AnyNet: VN file row " << row_idx << " size mismatch." << endl;
+        exit(-1);
+    }
+    row_idx++;
+  }
+  
+  if (row_idx != _size) {
+      cout << "AnyNet: VN file has fewer rows than network size." << endl;
+      exit(-1);
+  }
+  
+  cout << "AnyNet: VN File loaded successfully." << endl;
+}
+void AnyNet::_ParseMapFile( string const & filename ) {
+  ifstream map_in(filename.c_str());
+  if (!map_in.is_open()) {
+    cout << "AnyNet: cannot open map file " << filename << endl;
+    exit(-1);
+  }
+
+  vector<vector<int> > adj_matrix;
+  string line;
+  
+  // 1. Read the matrix into a temporary 2D vector
+  while (getline(map_in, line)) {
+    if (line.empty()) continue;
+    stringstream ss(line);
+    vector<int> row;
+    int val;
+    while (ss >> val) {
+      row.push_back(val);
+    }
+    if (!row.empty()) {
+      adj_matrix.push_back(row);
+    }
+  }
+
+  int num_routers = adj_matrix.size();
+  if (num_routers == 0) {
+    cout << "AnyNet: Map file is empty!" << endl;
+    exit(-1);
+  }
+
+  // Verify the matrix is square
+  for (size_t i = 0; i < adj_matrix.size(); ++i) {
+    if (adj_matrix[i].size() != (size_t)num_routers) {
+      cout << "AnyNet: Adjacency matrix is not square at row " << i << endl;
+      exit(-1);
+    }
+  }
+
+  // 2. Populate BookSim's internal structures
+  // router_list[0] = Node connections, router_list[1] = Router connections
+  // We assume 1 Node per Router (Identity Mapping)
+  
+  for(int r = 0; r < num_routers; ++r) {
+    // Initialize the maps for this router
+    router_list[0][r] = map<int, pair<int, int> >();
+    router_list[1][r] = map<int, pair<int, int> >();
+
+    // A. Create the Compute Node <-> Router connection
+    // Node ID 'r' connects to Router ID 'r'
+    node_list[r] = r; 
+    // pair(-1, 1) means: port (assigned later), latency 1
+    router_list[0][r][r] = pair<int, int>(-1, 1); 
+
+    // B. Create Router <-> Router connections from Matrix
+    for(int c = 0; c < num_routers; ++c) {
+      if (adj_matrix[r][c] > 0) {
+        // There is a link from Router r to Router c
+        // We use latency = 1 cycle by default for matrix links
+        router_list[1][r][c] = pair<int, int>(-1, 1);
+      }
+    }
+  }
+}
+
+void AnyNet::_ComputeSize( const Configuration &config ){
+  
+  // 1. Check if the user provided a map file (Adjacency Matrix)
+  string map_filename = config.GetStr( "map_file" );
+  
+  //Check for map file
+  if ( map_filename != "" ) {
+    _ParseMapFile( map_filename );
+    _size = router_list[1].size();
+  } 
+  // 2. If no map file, look for the standard network file
+  else {
+    file_name = config.GetStr("network_file");
+    if(file_name==""){
+      cout<<"No network file name provided"<<endl;
+      exit(-1);
+    }
+    readFile();
+  }
+  //Check for VN file
+  string vn_filename = config.GetStr( "vn_file" );
+  if ( vn_filename != "" ) {
+      _ParseVNFile( vn_filename );
+      // Link the global pointer to our class member
+      global_vn_table = &vn_table; 
+  }
+  // Check for NRL file
+  string nrl_filename = config.GetStr( "nrl_file" );
+  if ( nrl_filename != "" ) {
+      _ParseNRLFile( nrl_filename );
+      global_nrl_table = &nrl_table; 
+  }
+
+  // --- The rest of this function remains exactly the same ---
   _channels =0;
   cout<<"========================Network File Parsed=================\n";
   cout<<"******************node listing**********************\n";
@@ -101,8 +301,8 @@ void AnyNet::_ComputeSize( const Configuration &config ){
     cout<<"Router "<<iter3->first<<endl;
     map<int, pair<int,int> >::iterator iter2;
     for(iter2 = iter3->second.begin(); 
-	iter2!=iter3->second.end(); 
-	iter2++){
+  iter2!=iter3->second.end(); 
+  iter2++){
       cout<<"\t Node "<<iter2->first<<" lat "<<iter2->second.second<<endl;
     }
   }
@@ -113,11 +313,11 @@ void AnyNet::_ComputeSize( const Configuration &config ){
     map<int, pair<int,int> >::iterator iter2;
     if(iter3->second.size() == 0){
       cout<<"Caution Router "<<iter3->first
-	  <<" is not connected to any other Router\n"<<endl;
+    <<" is not connected to any other Router\n"<<endl;
     }
     for(iter2 = iter3->second.begin(); 
-	iter2!=iter3->second.end(); 
-	iter2++){
+  iter2!=iter3->second.end(); 
+  iter2++){
       cout<<"\t Router "<<iter2->first<<" lat "<<iter2->second.second<<endl;
       _channels++;
     }
@@ -125,8 +325,57 @@ void AnyNet::_ComputeSize( const Configuration &config ){
 
   _size = router_list[1].size();
   _nodes = node_list.size();
-
 }
+// void AnyNet::_ComputeSize( const Configuration &config ){
+//   file_name = config.GetStr("network_file");
+//   if(file_name==""){
+//     cout<<"No network file name provided"<<endl;
+//     exit(-1);
+//   }
+//   //parse the network description file
+//   readFile();
+
+//   _channels =0;
+//   cout<<"========================Network File Parsed=================\n";
+//   cout<<"******************node listing**********************\n";
+//   map<int,  int >::iterator iter;
+//   for(iter = node_list.begin(); iter!=node_list.end(); iter++){
+//     cout<<"Node "<<iter->first;
+//     cout<<"\tRouter "<<iter->second<<endl;
+//   }
+
+//   map<int,   map<int, pair<int,int> > >::iterator iter3;
+//   cout<<"\n****************router to node listing*************\n";
+//   for(iter3 = router_list[0].begin(); iter3!=router_list[0].end(); iter3++){
+//     cout<<"Router "<<iter3->first<<endl;
+//     map<int, pair<int,int> >::iterator iter2;
+//     for(iter2 = iter3->second.begin(); 
+// 	iter2!=iter3->second.end(); 
+// 	iter2++){
+//       cout<<"\t Node "<<iter2->first<<" lat "<<iter2->second.second<<endl;
+//     }
+//   }
+
+//   cout<<"\n*****************router to router listing************\n";
+//   for(iter3 = router_list[1].begin(); iter3!=router_list[1].end(); iter3++){
+//     cout<<"Router "<<iter3->first<<endl;
+//     map<int, pair<int,int> >::iterator iter2;
+//     if(iter3->second.size() == 0){
+//       cout<<"Caution Router "<<iter3->first
+// 	  <<" is not connected to any other Router\n"<<endl;
+//     }
+//     for(iter2 = iter3->second.begin(); 
+// 	iter2!=iter3->second.end(); 
+// 	iter2++){
+//       cout<<"\t Router "<<iter2->first<<" lat "<<iter2->second.second<<endl;
+//       _channels++;
+//     }
+//   }
+
+//   _size = router_list[1].size();
+//   _nodes = node_list.size();
+
+// }
 
 
 
@@ -201,7 +450,9 @@ void AnyNet::_BuildNet( const Configuration &config ){
       channel_count++;
     }
   }
+  global_router_list = &router_list;
 
+  cout << "DEBUG: AnyNet construction complete. Global pointers set." << endl;
   buildRoutingTable();
 
 }
@@ -211,41 +462,154 @@ void AnyNet::RegisterRoutingFunctions() {
   gRoutingFunctionMap["min_anynet"] = &min_anynet;
 }
 
+//editted for LoN
+// Corrected min_anynet for AnyNet + NRL
 void min_anynet( const Router *r, const Flit *f, int in_channel, 
-		 OutputSet *outputs, bool inject ){
-  int out_port=-1;
-  if(!inject){
-    assert(global_routing_table[r->GetID()].count(f->dest)!=0);
-    out_port=global_routing_table[r->GetID()][f->dest];
-  }
- 
+     OutputSet *outputs, bool inject ){
+  
+  int cur_router;
+  int out_port = -1;
+  int dest = f->dest;
+  int src  = f->src;
 
-  int vcBegin = 0, vcEnd = gNumVCs-1;
-  if ( f->type == Flit::READ_REQUEST ) {
-    vcBegin = gReadReqBeginVC;
-    vcEnd   = gReadReqEndVC;
-  } else if ( f->type == Flit::WRITE_REQUEST ) {
-    vcBegin = gWriteReqBeginVC;
-    vcEnd   = gWriteReqEndVC;
-  } else if ( f->type ==  Flit::READ_REPLY ) {
-    vcBegin = gReadReplyBeginVC;
-    vcEnd   = gReadReplyEndVC;
-  } else if ( f->type ==  Flit::WRITE_REPLY ) {
-    vcBegin = gWriteReplyBeginVC;
-    vcEnd   = gWriteReplyEndVC;
+  if ( r != NULL ) {
+      cur_router = r->GetID();
+  } else {
+      // If injecting, r is NULL. We are at the source node.
+      // Assuming 1:1 mapping (Node X connects to Router X)
+      cur_router = src;
+      
+      // If you had a complex mapping, you would need to look it up in node_list here
+      // but for your map file, this is correct.
   }
+
+  if ( inject ) {
+      // Injection: The packet is moving from Node -> Router.
+      // We don't need to look up next_router here because the only place to go is "into the router".
+      // We leave out_port as -1, and BookSim's TrafficManager handles the injection link.
+      out_port = -1; 
+  }
+  else if ( global_nrl_table != NULL ) {
+      int N = (*global_nrl_table)[0].size(); 
+      int row_index = (cur_router * N) + src;
+      
+      assert(row_index < (int)global_nrl_table->size());
+      
+      int next_router = (*global_nrl_table)[row_index][dest];
+      
+      // CASE 1: Transmit to Next Router
+      if ( next_router != -1 ) {
+            if ( (*global_router_list)[1][cur_router].count(next_router) > 0 ) {
+                out_port = (*global_router_list)[1][cur_router][next_router].first;
+            } else {
+                cout << "Error: NRL requests hop R" << cur_router << "->R" << next_router << " (No Link)" << endl;
+                assert(false);
+            }
+      } 
+      // CASE 2: Arrived at Destination (Ejection)
+      else {
+            if ( (*global_router_list)[0][cur_router].count(dest) > 0 ) {
+                out_port = (*global_router_list)[0][cur_router][dest].first;
+            } else {
+                cout << "Error: Packet at R" << cur_router << " for Dest Node " << dest << " (No Link)" << endl;
+                assert(false);
+            }
+      }
+  }
+  // Fallback
+  else {
+      assert(global_routing_table[cur_router].count(dest)!=0);
+      out_port = global_routing_table[cur_router][dest];
+  }
+
+  // ==========================================
+  // 3. FLOW CONTROL LOGIC
+  // ==========================================
+  int vcBegin = 0, vcEnd = gNumVCs-1;
+
+  if ( global_vn_table != NULL ) {
+      int assigned_vc = (*global_vn_table)[src][dest];
+      vcBegin = assigned_vc;
+      vcEnd   = assigned_vc;
+  } 
+  else {
+      if ( f->type == Flit::READ_REQUEST ) {
+        vcBegin = gReadReqBeginVC;
+        vcEnd   = gReadReqEndVC;
+      } else if ( f->type == Flit::WRITE_REQUEST ) {
+        vcBegin = gWriteReqBeginVC;
+        vcEnd   = gWriteReqEndVC;
+      } else if ( f->type ==  Flit::READ_REPLY ) {
+        vcBegin = gReadReplyBeginVC;
+        vcEnd   = gReadReplyEndVC;
+      } else if ( f->type ==  Flit::WRITE_REPLY ) {
+        vcBegin = gWriteReplyBeginVC;
+        vcEnd   = gWriteReplyEndVC;
+      }
+  }
+
+  //verification of implementation print statements
+  // if (!inject) {
+  //     cout << "VERIFY: Packet at Router " << cur_router 
+  //          << " | Src " << src << " -> Dest " << dest
+  //          << " | Decision: Output Port " << out_port 
+  //          << " (from NRL) | VC Range " << vcBegin << "-" << vcEnd 
+  //          << " (from VN)" << endl;
+  // }
 
   outputs->Clear( );
-
   outputs->AddRange( out_port , vcBegin, vcEnd );
 }
 
 void AnyNet::buildRoutingTable(){
-  cout<<"========================== Routing table  =====================\n";  
-  routing_table.resize(_size);
-  for(int i = 0; i<_size; i++){
-    route(i);
+  cout << "========================== Routing table (From NRL) =====================\n";  
+  
+  if (global_nrl_table == NULL) {
+      cout << "Error: buildRoutingTable called but no NRL table loaded!" << endl;
+      return; 
   }
+
+  // Resize the legacy table to match the network size
+  routing_table.resize(_size);
+  int N = _size;
+
+  for(int src = 0; src < _size; src++) {
+      for(int dest = 0; dest < _size; dest++) {
+          
+          if (src == dest) continue;
+
+          // 1. Get Next Router from NRL
+          int row_index = (src * N) + src; // Note: NRL row logic usually (Current*N + Src)
+          // Wait! The NRL file structure is: Row = (Current Router * N) + Source Node
+          // If we are at Source Router 'src', and the packet originated at 'src', 
+          // the row index is (src * N) + src.
+          
+          int next_router = (*global_nrl_table)[(src * N) + src][dest];
+          
+          // 2. Translate Next Router -> Output Port
+          int port = -1;
+          if (next_router == -1) {
+              // Direct connection (ejection)
+              if (router_list[0][src].count(dest) > 0) {
+                  port = router_list[0][src][dest].first;
+              }
+          } else {
+              // Hop connection
+              if (router_list[1][src].count(next_router) > 0) {
+                  port = router_list[1][src][next_router].first;
+              }
+          }
+
+          // 3. Save to Global Table
+          // If port is still -1 here, it means the path is invalid or broken in the files
+          // But we assign it anyway to prevent vector crash, TrafficManager might ignore it
+          if (port != -1) {
+              routing_table[src][dest] = port;
+          }
+      }
+  }
+  
+  // Link the global pointer so TrafficManager can see it
   global_routing_table = &routing_table[0];
 }
 

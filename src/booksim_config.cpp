@@ -44,6 +44,15 @@ BookSimConfig::BookSimConfig( )
   // Channel length listing file
   AddStrField( "channel_file", "" ) ;
 
+  //edits for LoN
+
+  AddStrField("map_file", ""); // New parameter for adjacency matrix
+  AddStrField( "vn_file", "" );
+  AddStrField( "nrl_file", "" );
+
+  //end edits for LoN
+
+
   // Physical sub-networks
   _int_map["subnets"] = 1;
 
