@@ -18,19 +18,22 @@ else
     OUT_DIR="mesh_sweep"
 fi
 
+echo "Use anynet? $USE_ANYNET. config file $CONFIG_FILE"
+
 mkdir -p $OUT_DIR
 
 
 OUT_CSV="./${OUT_DIR}/results.csv"
 
+echo "Writing to $OUT_DIR"
 
 # 100k
 SIM_CYCLES="100000"
 
 # Range of injection rates: start, step, end
 START=0.01
-STEP=0.01
-END=0.15
+STEP=0.005
+END=0.06
 
 # Header for CSV
 echo "injection_rate,avg_packet_latency" > "${OUT_CSV}"
