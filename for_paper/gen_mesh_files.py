@@ -14,6 +14,7 @@ def r_to_xy(r):
 
 # Topology
 
+n_conns = 0
 adj_mat = [[0 for _ in range(n_nodes)] for __ in range(n_nodes)]
 for i in range(n_nodes):
     i_x, i_y = r_to_xy(i)
@@ -21,15 +22,19 @@ for i in range(n_nodes):
     if i_x > 0:
         targ = xy_to_r(i_x-1,i_y)
         adj_mat[i][targ] = 1
+        n_conns += 1
     if i_x < x_dim-1:
         targ = xy_to_r(i_x+1,i_y)
         adj_mat[i][targ] = 1
+        n_conns += 1
     if i_y > 0:
         targ = xy_to_r(i_x,i_y-1)
         adj_mat[i][targ] = 1
+        n_conns += 1
     if i_y < y_dim-1:
         targ = xy_to_r(i_x,i_y+1)
         adj_mat[i][targ] = 1
+        n_conns += 1
 
 for i, i_conns in enumerate(adj_mat):
     print(f"{i:02} <->",end=" ")
@@ -37,6 +42,8 @@ for i, i_conns in enumerate(adj_mat):
         if conn > 0:
             print(f"{j:02}",end=", ")
     print()
+
+input(f"n_conns = {n_conns} => avg radix = {n_conns/n_nodes}")
 
 def output_an_adj_mat(adj_mat, out_path, assert_binary=False):
 
@@ -63,6 +70,18 @@ def output_an_adj_mat(adj_mat, out_path, assert_binary=False):
 out_name = f"mesh_{x_dim}x{y_dim}.map"
 
 output_an_adj_mat(adj_mat, out_name)
+
+def output_coords(coords, out_name):
+
+    with open(out_name,'w+') as of:
+        for coord in coords:
+            line = []
+            for d in coord:
+                line.append(str(d))
+            of.write(" ".join(line) + '\n')
+
+coords = [r_to_xy(r) for r in range(n_nodes)]
+output_coords(coords,f"mesh_{x_dim}x{y_dim}.coords")
 
 # DOR
 

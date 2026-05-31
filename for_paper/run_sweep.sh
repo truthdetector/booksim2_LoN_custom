@@ -6,7 +6,8 @@ BIN="./src/booksim"
 
 # CHANGE THIS
 # ===========
-USE_ANYNET=true
+USE_ANYNET=true #false
+USE_ANYNET=false
 
 
 
@@ -29,11 +30,16 @@ echo "Writing to $OUT_DIR"
 
 # 100k
 SIM_CYCLES="100000"
+SIM_CYCLES="1000000"
 
 # Range of injection rates: start, step, end
-START=0.01
-STEP=0.005
-END=0.06
+START=0.05
+END=1.0
+STEP=0.05
+
+# START=0.6
+# END=0.8
+# STEP=0.05
 
 # Header for CSV
 echo "injection_rate,avg_packet_latency" > "${OUT_CSV}"
